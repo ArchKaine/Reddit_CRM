@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Reddit R4R Local Filter & CRM
 // @namespace    local.reddit.r4r.filter
-// @version      2.0.2
-// @description  Passive, zero-request DOM filter & local CRM for Reddit R4R subreddits and custom feeds. Includes negation-safe excludes, flair/title/body parsing, passive post caching, lifestyle signals, 5-stage pipeline, preset packs, outreach templates, batch tab opener, keybinds, comment creeper filter, crosspost/duplicate-bar protection, movable HUD (clear of Reddit chat), and full-screen CRM modal.
+// @version      2.1.3
+// @description  Passive, zero-request DOM filter & local CRM for Reddit R4R subreddits and custom feeds. Includes full CRM filters/sorting, custom pack builder & JSON I/O, DM/chat context strip, HUD template editor & keybind remapper, optional feed preview caching, emoji/substance/D/s excludes, crosspost deduplication, and movable HUD.
 // @match        https://www.reddit.com/*
 // @match        https://old.reddit.com/*
 // @grant        GM_getValue
@@ -29,6 +29,18 @@
   const VIEW_MODES = ['full', 'compact', 'minimal'];
   const VIEW_MODE_LABELS = { full: 'View: Full', compact: 'View: Compact', minimal: 'View: Minimal', off: 'View: Off' };
 
+  const KEYBIND_LABELS = [
+    { key: 'toggleCrm',     label: 'Toggle CRM Modal' },
+    { key: 'cycleView',     label: 'Cycle Overlay View' },
+    { key: 'nextCard',      label: 'Next Post' },
+    { key: 'prevCard',      label: 'Previous Post' },
+    { key: 'toggleMinimal', label: 'Toggle Post Minimal' },
+    { key: 'shortlist',     label: 'Shortlist Focused' },
+    { key: 'pass',          label: 'Pass Focused' },
+    { key: 'note',          label: 'Edit Note on Focused' },
+    { key: 'openTab',       label: 'Open Post in New Tab' }
+  ];
+
   const LIFESTYLE_SIGNALS = [
     { id: 'sober', label: 'sober', re: /\b(?:sober|straight\s*edge|alcohol-?free|no\s+alcohol|drug-?free)\b/i },
     { id: 'neurodivergent', label: 'neurodivergent', re: /\b(?:neurodivergent|autism|autistic|low-?masking|\bASD\b|\bADHD\b)\b/i },
@@ -42,20 +54,31 @@
     { id: 'local_pdx', label: 'Portland area', re: /\b(?:portland|\bpdx\b|oregon|beaverton|hillsboro|vancouver,?\s*wa)\b/i }
   ];
 
+  const DEFAULT_EXCLUDES = [
+    'onlyfans', 'fansly', 'seller', 'tribute', 'findom', 'paypig', 'cashapp', 'venmo',
+    'snapchat', 'telegram', 'kik', 'whatsapp', 'look at my profile', 'check my profile',
+    'exhibitionist', 'cuckold', 'hotwife', 'bull', 'unicorn', 'third', 'ddlg', 'daddy',
+    'dom', 'domme', 'dommes', 'dominatrix', 'mistress', 'goddess', 'femdom', 'maledom',
+    'switch', 'brat', 'sub', 'subs', 'submissive', 'dominant', 'master', 'fetish',
+    'bdsm', 'collar', 'leash', 'punishment', 'obey', 'serve', 'service',
+    '420', 'stoner', 'pothead', 'psychonaut',
+    'cannabis', 'weed', 'marijuana', 'edibles', 'dab', 'dabs', 'shrooms', 'mushrooms',
+    'psychedelic', 'psychedelics', 'mdma', 'molly', 'ketamine', 'coke', 'cocaine',
+    'drunk', 'drinking', 'booze', 'wine', 'beer', 'whiskey', 'tequila', 'party',
+    '🍃', '🍁', '🍄', '💨', '🍺', '🍷', '🥃',
+    'hookup', 'ons', 'nsa', 'can host'
+  ];
+
   const PRESET_PACKS = {
     poly_sober_nd: {
       id: 'poly_sober_nd',
       name: 'Poly, Sober & Neurodivergent Pack',
-      description: 'Highlights relationship structure, sobriety, direct communication, and LTR terms; excludes sellers & casual noise.',
+      description: 'Highlights relationship structure, sobriety, direct communication, and LTR terms; excludes sellers, substances & casual noise.',
       highlightRules: [
         { id: 'pack_rel', label: 'Relationship / Family', color: '#c9a227', keywords: ['polyamorous', 'polyfidelity', 'closed vee', 'co-parenting', 'nesting', 'long-term', 'ltr', 'committed', 'loyal', 'family'] },
         { id: 'pack_sober_nd', label: 'Sober / Neurotype', color: '#4ade80', keywords: ['sober', 'straight edge', 'alcohol-free', 'drug-free', 'neurodivergent', 'autistic', 'low-masking', 'direct'] }
       ],
-      excludeKeywords: [
-        'onlyfans', 'seller', 'tribute', 'findom', 'paypig', 'cashapp', 'venmo',
-        'look at my profile', 'check my profile', 'exhibitionist', 'hotwife', 'cuckold',
-        'stag', 'bull', 'unicorn', 'third', '420', 'stoner', 'hookup', 'fwb', 'ons', 'nsa', 'can host'
-      ]
+      excludeKeywords: DEFAULT_EXCLUDES
     },
     sensory_play: {
       id: 'sensory_play',
@@ -66,19 +89,18 @@
       ],
       excludeKeywords: [
         'restraint', 'ropes', 'shibari', 'blindfold', 'impact play', 'flogger',
-        'paddle', 'masochism', 'watersports', 'scat', 'ddlg', 'daddy', 'master', 'submissive', 'dominant', 'tpe', 'protocols'
+        'paddle', 'masochism', 'watersports', 'scat', 'ddlg', 'daddy', 'dom', 'domme',
+        'dominatrix', 'mistress', 'master', 'sub', 'submissive', 'dominant', 'tpe', 'protocols'
       ]
     },
     anti_funnel: {
       id: 'anti_funnel',
       name: 'Anti-Seller & Anti-Hookup Pack',
-      description: 'Blocks OnlyFans funnels, off-platform redirects, and drive-by hookup ads.',
+      description: 'Blocks OnlyFans funnels, off-platform redirects, substance codes, D/s terms, and drive-by hookup ads.',
       highlightRules: [],
       excludeKeywords: [
-        'onlyfans', 'fansly', 'seller', 'menu', 'rates', 'tribute', 'findom', 'paypig',
-        'cashapp', 'venmo', 'telegram', 'snapchat', 'kik', 'whatsapp', 'look at my profile',
-        'check my profile', 'exhibitionist', 'tonight', 'right now', 'can host', 'car play',
-        'nsa', 'fwb', 'ons', 'hookup', 'generous', 'sugar'
+        ...DEFAULT_EXCLUDES,
+        'menu', 'rates', 'tonight', 'right now', 'car play', 'generous', 'sugar'
       ]
     }
   };
@@ -87,17 +109,27 @@
     {
       id: 'tpl_hello',
       title: 'Plain local introduction',
-      body: "Hello u/{username}. I live in the Portland area and read your post carefully. It was one of the few that felt coherent rather than performative, which is why I am writing. I am not good in loud group settings, so if you are open to a simple conversation over hot cocoa somewhere quiet, I would genuinely welcome that. There is no agenda beyond seeing whether we make sense to each other as people."
+      body: "Hey u/{username}, I'm in the Portland area and your post stood out because it actually reads like a real person talking. No rush or pressure at all—if you're up for a low-key chat to see if we click, I'd like to hear what you're looking for right now."
     },
     {
       id: 'tpl_overlap',
       title: 'Shared ground, stated plainly',
-      body: "Hello u/{username}. While reading your post I noticed several points of overlap with my own priorities, including {overlap}. I am not trying to force a match on paper; I simply prefer to start from something concrete. If you would like to talk about any of that, or about what a workable partnership looks like from your side, I am easy to reach and I answer honestly."
+      body: "Hey u/{username}, I caught a few things in your post that line up with where I'm coming from—especially {overlap}. Figured I'd reach out straight rather than overthink it. How are things going on your end?"
+    },
+    {
+      id: 'tpl_fwb_open',
+      title: 'Start friendly, see if it grows',
+      body: "Hey u/{username}, I'm fine starting out as friends / FWB if there's real chemistry and room to see if it grows into something more serious over time. I keep things pretty straightforward and honest. Worth a conversation?"
+    },
+    {
+      id: 'tpl_lowkey',
+      title: 'Low-pressure no-rush ping',
+      body: "Hey u/{username}, no big pitch here—just liked your vibe and figured I'd say hi. If you've got bandwidth for a normal, unhurried back-and-forth, I'm around."
     },
     {
       id: 'tpl_direct',
       title: 'Direct and complete',
-      body: "Hello u/{username}. I communicate literally and I prefer the same in return, so here is the complete version rather than a teaser. I am fifty-six, partnered with Michele for sixteen years in a loving and non-sexual relationship, and I am looking for one committed romantic and sexual partner — not casual rotation, and not a scene hierarchy. I am local, sober, and serious about becoming a hands-on father if that becomes possible with the right person. If any of that is a hard stop for you, I understand completely. If it is not, I would like to hear what you are actually looking for."
+      body: "Hey u/{username}, I prefer laying cards on the table early so nobody wastes time. I'm 56, sober, in a long-standing non-sexual domestic partnership with Michele, and looking for a committed romantic/sexual connection that can grow—with room for family down the road if that fits. Tell me plainly if any of that isn't for you; otherwise, what matters most to you in a partner?"
     }
   ];
 
@@ -116,14 +148,16 @@
 
   const DEFAULT_SETTINGS = {
     paused: false,
-    hudPosition: 'bottom-left', // 'bottom-left' | 'top-left' | 'top-right' | 'bottom-right'
+    hudPosition: 'bottom-left',
     allowedSubs: ['r4rportland', 'pnwr4r', 'polyamoryr4r', 'r4r30plus', 'r4r40plus'],
-    hideMode: 'remove', // 'remove' | 'dim'
+    hideMode: 'remove',
     dimOpacity: 0.16,
     showFiltered: false,
-    cardViewMode: 'full', // 'full' | 'compact' | 'minimal' | 'off'
+    cardViewMode: 'full',
     exemptSavedAndNoted: true,
     dedupeCrossposts: true,
+    cacheFeedPreviews: true,
+    enableChatStrip: true,
     allowedPosters: {
       female: true,
       male: false,
@@ -145,26 +179,28 @@
       { id: 'rel_ltr', label: 'Relationship / LTR', color: '#c9a227', keywords: ['polyfidelity', 'closed vee', 'poly', 'long-term', 'ltr', 'committed', 'loyal', 'family', 'kids', 'nesting'] },
       { id: 'sober_nd', label: 'Sober / Direct', color: '#4ade80', keywords: ['sober', 'alcohol-free', 'drug-free', 'neurodivergent', 'autistic', 'direct', 'low-masking'] }
     ],
-    excludeKeywords: [
-      'onlyfans', 'fansly', 'seller', 'tribute', 'findom', 'paypig', 'cashapp', 'venmo',
-      'snapchat', 'telegram', 'kik', 'whatsapp', 'look at my profile', 'check my profile',
-      'exhibitionist', 'cuckold', 'hotwife', 'bull', 'unicorn', 'third', 'ddlg', 'daddy',
-      'master', 'submissive', 'dominant', '420', 'stoner', 'hookup', 'fwb', 'ons', 'nsa', 'can host'
-    ],
+    excludeKeywords: DEFAULT_EXCLUDES,
     customPacks: [],
     messageTemplates: DEFAULT_MESSAGE_TEMPLATES,
     keybinds: DEFAULT_KEYBINDS,
     filterComments: true,
-    creeperKeywords: ['dm me', 'hmu', 'snap', 'telegram', 'kik', 'onlyfans', 'tribute', 'daddy', 'master', 'send pics', 'check my profile'],
+    creeperKeywords: ['dm me', 'hmu', 'snap', 'telegram', 'kik', 'onlyfans', 'tribute', 'daddy', 'dom', 'domme', 'mistress', 'master', 'send pics', 'check my profile', '🍃', '🍁'],
     cacheTtlDays: 30,
     showNotesInline: true
   };
 
   // =========================================================================
-  // 2. TERM SANITIZER, NEGATION STRIPPER & STORAGE (IN-MEMORY MIRROR)
+  // 2. TERM SANITIZER, NEGATION STRIPPER, KEYBINDS & STORAGE
   // =========================================================================
+  function isAsciiWordTerm(str) {
+    return /^[a-z0-9\s/_-]+$/i.test(str);
+  }
+
   function normalizeTermKey(term) {
-    return String(term || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9\s/-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const raw = String(term || '').trim();
+    if (!raw) return '';
+    if (!isAsciiWordTerm(raw)) return raw;
+    return raw.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9\s/-]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
   function deduplicateTerms(incoming, existingSet = new Set()) {
@@ -172,8 +208,9 @@
     const unique = [];
     const duplicates = [];
     for (const raw of (incoming || [])) {
-      const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
-      if (cleaned.length < 2 || cleaned.length > 48) continue;
+      const cleaned = String(raw || '').trim();
+      if (!cleaned || cleaned.length > 48) continue;
+      if (isAsciiWordTerm(cleaned) && cleaned.length < 2) continue;
       const key = normalizeTermKey(cleaned);
       if (!key) continue;
       if (seen.has(key)) duplicates.push(cleaned);
@@ -216,6 +253,27 @@
     return `rgba(${(num >> 16) & 255},${(num >> 8) & 255},${num & 255},${alpha})`;
   }
 
+  function formatKeyCombo(e) {
+    const ignored = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab']);
+    if (ignored.has(e.key)) return null;
+    const parts = [];
+    if (e.ctrlKey) parts.push('Ctrl');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey && (e.ctrlKey || e.altKey || e.metaKey || e.key.length > 1)) parts.push('Shift');
+    if (e.metaKey) parts.push('Meta');
+    let k = e.key;
+    if (k === ' ') k = 'Space';
+    else if (k.length === 1) k = parts.length > 0 ? k.toUpperCase() : k.toLowerCase();
+    parts.push(k);
+    return parts.join('+');
+  }
+
+  function matchesKeyCombo(e, configured) {
+    if (!configured) return false;
+    const actual = formatKeyCombo(e);
+    return Boolean(actual && actual.toLowerCase() === configured.trim().toLowerCase());
+  }
+
   function openInBackgroundTab(url) {
     try {
       if (typeof GM_openInTab === 'function') {
@@ -224,6 +282,35 @@
       }
     } catch {}
     window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function downloadText(filename, content, mime = 'application/json') {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function promptJsonUpload(onLoaded) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.style.display = 'none';
+    inp.addEventListener('change', () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => onLoaded(String(r.result || ''), f.name);
+      r.readAsText(f);
+    });
+    document.body.appendChild(inp);
+    inp.click();
+    setTimeout(() => inp.remove(), 60000);
   }
 
   const Store = {
@@ -263,6 +350,7 @@
         const merged = Object.assign({}, DEFAULT_SETTINGS, saved);
         merged.allowedPosters = Object.assign({}, DEFAULT_SETTINGS.allowedPosters, saved.allowedPosters || {});
         merged.keybinds = Object.assign({}, DEFAULT_KEYBINDS, saved.keybinds || {});
+        merged.customPacks = Array.isArray(saved.customPacks) ? saved.customPacks : [];
         if (!Array.isArray(merged.allowedSubs) || merged.allowedSubs.length === 0) merged.allowedSubs = [...DEFAULT_SETTINGS.allowedSubs];
         if (!Array.isArray(merged.highlightRules)) merged.highlightRules = [];
         if (!Array.isArray(merged.excludeKeywords)) merged.excludeKeywords = [];
@@ -278,6 +366,60 @@
       this._settings = Object.assign({}, this.getSettings(), patch);
       this._write('settings', this._settings);
       return this._settings;
+    },
+
+    getAllPacks() {
+      const s = this.getSettings();
+      const map = Object.assign({}, PRESET_PACKS);
+      for (const p of s.customPacks) {
+        if (p && p.id) map[p.id] = p;
+      }
+      return map;
+    },
+
+    buildPackFromCurrent(name) {
+      const s = this.getSettings();
+      const seen = new Set();
+      const rules = [];
+      for (const r of s.highlightRules) {
+        const { unique } = deduplicateTerms(r.keywords || [], seen);
+        if (unique.length > 0) {
+          rules.push({ id: r.id || `r_${Date.now()}`, label: (r.label || 'Tag').trim(), color: r.color || '#4ade80', keywords: unique });
+        }
+      }
+      const { unique: excludes } = deduplicateTerms(s.excludeKeywords || [], seen);
+      const cleanName = (name || 'Custom R4R Pack').trim();
+      return {
+        id: `custom_${Date.now()}`,
+        name: cleanName,
+        description: `${rules.length} categories, ${excludes.length} excludes.`,
+        highlightRules: rules,
+        excludeKeywords: excludes
+      };
+    },
+
+    importPackJson(rawJson) {
+      const parsed = JSON.parse(rawJson);
+      const src = parsed.pack || parsed;
+      const seen = new Set();
+      const rules = [];
+      for (const r of (src.highlightRules || [])) {
+        const { unique } = deduplicateTerms(r.keywords || [], seen);
+        if (unique.length > 0) {
+          rules.push({ id: r.id || `imp_${Date.now()}_${rules.length}`, label: (r.label || 'Tag').trim(), color: r.color || '#4ade80', keywords: unique });
+        }
+      }
+      const { unique: excludes } = deduplicateTerms(src.excludeKeywords || [], seen);
+      const packObj = {
+        id: src.id || `imp_${Date.now()}`,
+        name: (src.name || 'Imported R4R Pack').trim(),
+        description: src.description || `Imported (${rules.length} rules, ${excludes.length} excludes).`,
+        highlightRules: rules,
+        excludeKeywords: excludes
+      };
+      const s = this.getSettings();
+      this.saveSettings({ customPacks: [...s.customPacks.filter(p => p.id !== packObj.id), packObj] });
+      return packObj;
     },
 
     getAuthors() {
@@ -373,8 +515,7 @@
     },
 
     applyPresetPack(packId) {
-      const allPacks = Object.assign({}, PRESET_PACKS, Object.fromEntries((this.getSettings().customPacks || []).map(p => [p.id, p])));
-      const pack = allPacks[packId];
+      const pack = this.getAllPacks()[packId];
       if (!pack) return { rulesAdded: 0, excludesAdded: 0, dupes: 0 };
       const s = this.getSettings();
       const seen = new Set();
@@ -416,7 +557,7 @@
 
     exportAll() {
       return JSON.stringify({
-        version: '2.0.2',
+        version: '2.1.3',
         exportedAt: new Date().toISOString(),
         settings: this.getSettings(),
         authors: this.getAuthors(),
@@ -443,10 +584,15 @@
   function isR4RScope() {
     const p = window.location.pathname.toLowerCase();
     if (/^\/(?:user|u)\/[^/]+\/m\//.test(p)) return true;
+    if (/^\/(?:message|chat)\b/.test(p)) return true;
     const m = p.match(/^\/r\/([^/]+)/);
     if (!m) return false;
     const allowed = new Set((Store.getSettings().allowedSubs || []).map(s => s.toLowerCase()));
     return allowed.has(m[1]);
+  }
+
+  function isChatOrInboxPage() {
+    return /^\/(?:message|chat)\b/i.test(window.location.pathname);
   }
 
   function classifyPosterToken(tok) {
@@ -512,20 +658,30 @@
     const seen = new Set();
     const hits = [];
     for (const kw of keywords) {
-      const k = String(kw || '').trim().toLowerCase();
-      if (k.length < 2) continue;
-      const norm = normalizeTermKey(k);
-      if (!norm || seen.has(norm)) continue;
+      const raw = String(kw || '').trim();
+      if (!raw) continue;
+      const key = normalizeTermKey(raw);
+      if (!key || seen.has(key)) continue;
+
       let matched = false;
-      if (k.length <= 3) {
-        const re = new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-        matched = re.test(lower);
+      if (!isAsciiWordTerm(raw)) {
+        const strippedText = text.replace(/[\uFE0E\uFE0F]/g, '');
+        const strippedRaw = raw.replace(/[\uFE0E\uFE0F]/g, '');
+        matched = text.includes(raw) || strippedText.includes(strippedRaw);
       } else {
-        matched = lower.includes(k);
+        const k = raw.toLowerCase();
+        if (k.length < 2) continue;
+        if (k.length <= 3) {
+          const re = new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+          matched = re.test(lower);
+        } else {
+          matched = lower.includes(k);
+        }
       }
+
       if (matched) {
-        seen.add(norm);
-        hits.push(kw.trim());
+        seen.add(key);
+        hits.push(raw);
       }
     }
     return hits;
@@ -673,7 +829,6 @@
       return results;
     }
 
-    // New Reddit (Shreddit)
     const nodes = document.querySelectorAll('shreddit-post');
     for (const el of nodes) {
       if (el.parentElement?.closest('shreddit-post')) continue;
@@ -760,6 +915,16 @@
       wrap.appendChild(d);
     }
     return wrap;
+  }
+
+  function formatTemplate(tpl, post, evalRes) {
+    const overlapBits = [
+      ...evalRes.ruleHits.map(r => r.keyword),
+      ...evalRes.lifestyleHits.map(l => l.label)
+    ].slice(0, 4);
+    return tpl.body
+      .replace(/\{username\}/g, post.author || 'there')
+      .replace(/\{overlap\}/g, overlapBits.length ? overlapBits.join(', ') : 'a few shared details');
   }
 
   function buildPostBar(post, evalRes, viewMode, settings) {
@@ -888,13 +1053,7 @@
         const tpl = settings.messageTemplates.find(t => t.id === e.target.value);
         tplSel.value = '';
         if (!tpl) return;
-        const overlapBits = [
-          ...evalRes.ruleHits.map(r => r.keyword),
-          ...evalRes.lifestyleHits.map(l => l.label)
-        ].slice(0, 4);
-        const rendered = tpl.body
-          .replace(/\{username\}/g, post.author || 'there')
-          .replace(/\{overlap\}/g, overlapBits.length ? overlapBits.join(', ') : 'a few shared details');
+        const rendered = formatTemplate(tpl, post, evalRes);
         if (navigator.clipboard) {
           navigator.clipboard.writeText(rendered).then(() => CardNavigator.showToast(`✓ Copied "${tpl.title}" for u/${post.author}`));
         }
@@ -917,6 +1076,7 @@
       if (evalRes.parsed.age) addPill(`${evalRes.parsed.age}y`, 'background:#24242b;color:#a1a1aa;border:1px solid #3f3f46;');
       if (post.nsfw) addPill('NSFW', 'background:rgba(185,28,28,0.14);color:#fca5a5;border:1px solid #7f1d1d;');
       if (evalRes.postRec?.body) addPill('Cached ✓', 'background:#1e1e24;color:#9ca3af;border:1px solid #333;');
+      else if (evalRes.postRec?.preview) addPill('Preview ✓', 'background:#1e1e24;color:#71717a;border:1px solid #2b2b33;');
 
       for (const hit of evalRes.ruleHits) {
         addPill(`${hit.label}: ${hit.keyword}`, `background:${hexToRgba(hit.color, 0.16)};color:${hit.color};border:1px solid ${hexToRgba(hit.color, 0.6)};font-weight:500;`);
@@ -939,8 +1099,130 @@
   }
 
   // =========================================================================
-  // 5. COMMENT CREEPER FILTER (ON POST DETAIL PAGES)
+  // 5. CHAT / INBOX CONTEXT STRIP & COMMENT CREEPER FILTER
   // =========================================================================
+  function insertIntoComposer(rendered) {
+    const composers = document.querySelectorAll('textarea, [contenteditable="true"]');
+    for (const el of composers) {
+      if (el.closest('#rr4r-hud-host, #rr4r-crm-host, .rr4r-chat-strip')) continue;
+      if (el.offsetParent === null) continue;
+      if (el.tagName === 'TEXTAREA') {
+        const prefix = el.value && !el.value.endsWith('\n') ? `${el.value}\n` : el.value;
+        el.value = `${prefix}${rendered}`;
+        el.focus();
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+      if (el.isContentEditable) {
+        el.focus();
+        document.execCommand('insertText', false, rendered);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function detectChatPartnerUsername() {
+    const m = window.location.pathname.match(/\/(?:message|chat)\/(?:messages|compose|room)\/([^/?#]+)/i);
+    if (m && m[1] && !/^(?:inbox|sent|unread|messages|selfreply|moderator)$/i.test(m[1])) {
+      return decodeURIComponent(m[1]).replace(/^u\//i, '');
+    }
+    const links = document.querySelectorAll('a[href*="/user/"], a[href*="/u/"]');
+    for (const a of links) {
+      if (a.closest('nav, header, aside, .rr4r-chat-strip')) continue;
+      const hm = (a.getAttribute('href') || '').match(/\/(?:user|u)\/([A-Za-z0-9_-]{2,24})/);
+      if (hm && hm[1]) return hm[1];
+    }
+    return null;
+  }
+
+  function enhanceChatStrip(settings) {
+    document.querySelectorAll('.rr4r-chat-strip').forEach(el => el.remove());
+    if (!settings.enableChatStrip || !isChatOrInboxPage()) return;
+
+    const partner = detectChatPartnerUsername();
+    if (!partner) return;
+
+    const aRec = Store.getAuthor(partner);
+    const strip = document.createElement('div');
+    strip.className = 'rr4r-chat-strip';
+    strip.style.cssText = 'margin:6px 12px;padding:7px 11px;background:#16161b;border:1px solid #34343e;border-radius:7px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;color:#e4e4e7;z-index:20;';
+
+    const title = document.createElement('strong');
+    title.style.color = '#c9a227';
+    title.textContent = `CRM: u/${partner}`;
+    strip.appendChild(title);
+
+    const stageSel = document.createElement('select');
+    stageSel.style.cssText = 'background:#202026;color:#e4e4e7;border:1px solid #3f3f46;border-radius:4px;padding:2px 6px;font-size:11px;';
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = 'Stage: None';
+    stageSel.appendChild(empty);
+    for (const st of PIPELINE_STAGES) {
+      const o = document.createElement('option');
+      o.value = st.id;
+      o.textContent = st.short;
+      if (aRec?.status === st.id) o.selected = true;
+      stageSel.appendChild(o);
+    }
+    stageSel.addEventListener('change', (e) => {
+      Store.setAuthor(partner, { status: e.target.value || null });
+      enhanceChatStrip(Store.getSettings());
+    });
+    strip.appendChild(stageSel);
+
+    const noteBtn = document.createElement('button');
+    noteBtn.type = 'button';
+    noteBtn.style.cssText = 'background:#222228;color:#e4e4e7;border:1px solid #3f3f46;border-radius:4px;padding:2px 7px;cursor:pointer;font-size:11px;';
+    noteBtn.textContent = aRec?.note ? '✎ Edit Note' : '✎ Note';
+    noteBtn.addEventListener('click', () => {
+      const next = window.prompt(`Private note for u/${partner}:`, aRec?.note || '');
+      if (next !== null) {
+        Store.setAuthor(partner, { note: next.trim() });
+        enhanceChatStrip(Store.getSettings());
+      }
+    });
+    strip.appendChild(noteBtn);
+
+    const tplSel = document.createElement('select');
+    tplSel.style.cssText = 'background:#202026;color:#d4d4d8;border:1px solid #3f3f46;border-radius:4px;padding:2px 6px;font-size:11px;max-width:160px;';
+    const def = document.createElement('option');
+    def.value = '';
+    def.textContent = 'Use Template ▾';
+    tplSel.appendChild(def);
+    for (const tpl of settings.messageTemplates) {
+      const o = document.createElement('option');
+      o.value = tpl.id;
+      o.textContent = tpl.title;
+      tplSel.appendChild(o);
+    }
+    tplSel.addEventListener('change', (e) => {
+      const tpl = settings.messageTemplates.find(t => t.id === e.target.value);
+      tplSel.value = '';
+      if (!tpl) return;
+      const rendered = tpl.body.replace(/\{username\}/g, partner).replace(/\{overlap\}/g, 'shared values');
+      if (insertIntoComposer(rendered)) {
+        CardNavigator.showToast(`✓ Inserted "${tpl.title}" for u/${partner}`);
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(rendered).then(() => CardNavigator.showToast(`✓ Copied "${tpl.title}" for u/${partner}`));
+      }
+    });
+    strip.appendChild(tplSel);
+
+    if (aRec?.note) {
+      const nSpan = document.createElement('span');
+      nSpan.style.cssText = 'color:#fde68a;background:#1e1e24;padding:2px 7px;border-left:2px solid #c9a227;border-radius:3px;max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      nSpan.title = aRec.note;
+      nSpan.textContent = aRec.note;
+      strip.appendChild(nSpan);
+    }
+
+    const anchor = document.querySelector('main') || document.body;
+    anchor.prepend(strip);
+  }
+
   const LOW_EFFORT_RE = /^(?:hey+|hi+|hello|dm\s*me|hmu|interested|check\s*dm|sent\s*(?:a\s*)?(?:dm|pm|chat)|cute|hot|sexy|wow|damn)[\s.!?❤️🔥😈]*$/i;
 
   function enhanceComments(settings) {
@@ -1132,18 +1414,6 @@
   // =========================================================================
   // 7. FULL-SCREEN LOCAL CRM MODAL (ALT+C)
   // =========================================================================
-  function downloadText(filename, content, mime = 'application/json') {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   function isEditableEl(el) {
     if (!el || el.nodeType !== 1) return false;
     const t = el.tagName;
@@ -1172,11 +1442,18 @@
     shadow: null,
     isOpen: false,
     filterStatus: 'all',
-    searchQuery: '',
+    filterPoster: 'all',
+    sortBy: 'recent',
+    hideExcludes: false,
+    localOnly: false,
     followUpOnly: false,
+    minAgeFilter: '',
+    maxAgeFilter: '',
+    searchQuery: '',
     lastEntries: [],
 
     buildEntries() {
+      const settings = Store.getSettings();
       const authors = Store.getAuthors();
       const posts = Store.getPosts();
       const byAuthor = new Map();
@@ -1196,25 +1473,38 @@
       for (const item of byAuthor.values()) {
         item.posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const latest = item.posts[0] || {};
+        const parsed = parseR4RMetadata(latest.title || '', latest.flair || '');
         const status = item.author.status || latest.status || null;
+        const age = item.author.age ?? parsed.age ?? null;
+        const posterCat = item.author.posterCat || parsed.posterCat || null;
+        const bodyText = latest.body || latest.preview || '';
+        const combined = `${latest.title || ''} ${latest.flair || ''} ${bodyText} ${item.author.note || ''}`;
+
+        const excludeHits = matchKeywords(stripNegatedAndLimitProse(combined), settings.excludeKeywords);
+        const ruleHits = findRuleMatches(combined, settings.highlightRules);
+        const isLocal = settings.localRegions.length === 0 || matchKeywords(combined, settings.localRegions).length > 0;
         const days = daysSinceIsoDate(item.author.lastContacted);
         const followUpDue = Boolean((status === 'messaged' || status === 'talking') && typeof days === 'number' && days >= 5);
+
         entries.push({
           key: item.key,
           username: item.username,
           status,
           note: item.author.note || '',
-          age: item.author.age || null,
-          posterCat: item.author.posterCat || null,
+          age,
+          posterCat,
           lastSeen: item.author.lastSeen || null,
           lastContacted: item.author.lastContacted || null,
           daysSinceContact: days,
           followUpDue,
+          isLocal,
+          excludeHits,
+          ruleHits,
           posts: item.posts,
           latestTitle: latest.title || '',
           latestUrl: latest.url || `https://www.reddit.com/user/${item.username}`,
           latestSub: latest.sub || '',
-          latestBody: latest.body || '',
+          latestBody: bodyText,
           updatedAt: latest.updatedAt || 0
         });
       }
@@ -1245,11 +1535,11 @@
           :host { all: initial; font-family: system-ui,-apple-system,sans-serif; font-size: 13px; color: #e4e4e7; }
           * { box-sizing: border-box; }
           .backdrop { position: fixed; inset: 0; background: rgba(6,6,9,0.82); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
-          .modal { background: #141418; border: 1px solid #303038; border-radius: 12px; width: min(1020px, 96vw); height: min(86vh, 880px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.9); }
+          .modal { background: #141418; border: 1px solid #303038; border-radius: 12px; width: min(1040px, 96vw); height: min(88vh, 900px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.9); }
           .header { padding: 12px 16px; background: #1a1a20; border-bottom: 1px solid #2b2b33; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
           .controls { padding: 10px 16px; background: #17171c; border-bottom: 1px solid #282830; display: flex; flex-direction: column; gap: 8px; }
           .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-          input, textarea { background: #202026; color: #f4f4f5; border: 1px solid #3a3a44; border-radius: 6px; padding: 5px 8px; font-size: 12px; font-family: inherit; }
+          input, select, textarea { background: #202026; color: #f4f4f5; border: 1px solid #3a3a44; border-radius: 6px; padding: 5px 8px; font-size: 12px; font-family: inherit; }
           button { background: #222228; color: #d4d4d8; border: 1px solid #3a3a44; border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
           button:hover { background: #2e2e36; color: #fff; }
           button.on { background: rgba(201,162,39,0.18); border-color: #8a7019; color: #c9a227; font-weight: 600; }
@@ -1258,6 +1548,7 @@
           a { color: #e4e4e7; font-weight: 700; text-decoration: none; }
           a:hover { text-decoration: underline; }
           .pill { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #24242b; color: #a1a1aa; border: 1px solid #363640; }
+          .pill-ex { background: rgba(185,28,28,0.16); color: #fca5a5; border-color: #7f1d1d; }
           .body-box { background: #131317; border: 1px solid #272730; border-radius: 6px; padding: 7px 9px; font-size: 12px; color: #d4d4d8; max-height: 150px; overflow-y: auto; white-space: pre-wrap; }
         </style>
         <div class="backdrop" id="bg">
@@ -1275,7 +1566,27 @@
             </div>
             <div class="controls">
               <div class="row">
-                <input type="text" id="crm-q" placeholder="Search handle, title, subreddit, notes, or cached post body..." style="flex:1;min-width:220px;">
+                <input type="text" id="crm-q" placeholder="Search handle, title, subreddit, notes, or cached post..." style="flex:1;min-width:200px;">
+                <select id="crm-poster">
+                  <option value="all">All Posters</option>
+                  <option value="female">♀ Female</option>
+                  <option value="male">♂ Male</option>
+                  <option value="couple">⚤ Couple</option>
+                  <option value="other">⚧ Other</option>
+                  <option value="unknown">❓ Unknown</option>
+                </select>
+                <input type="number" id="crm-min-age" min="18" max="99" placeholder="Min age" style="width:74px;">
+                <input type="number" id="crm-max-age" min="18" max="99" placeholder="Max age" style="width:74px;">
+                <select id="crm-sort">
+                  <option value="recent">Sort: Most Recent</option>
+                  <option value="matches">Sort: Most Matches</option>
+                  <option value="priority">Sort: Pipeline &amp; Notes</option>
+                  <option value="alpha">Sort: Username (A–Z)</option>
+                </select>
+              </div>
+              <div class="row">
+                <button type="button" id="crm-ex">🚫 Hide Excludes</button>
+                <button type="button" id="crm-loc">📍 Local Only</button>
                 <button type="button" id="crm-fu">⏰ Follow-Up Due</button>
               </div>
               <div class="row" id="crm-tabs"></div>
@@ -1289,12 +1600,27 @@
       $('bg').addEventListener('click', (e) => { if (e.target === $('bg')) this.close(); });
       $('crm-close').addEventListener('click', () => this.close());
       $('crm-q').value = this.searchQuery;
-      $('crm-q').addEventListener('input', (e) => { this.searchQuery = e.target.value; this.refresh(); });
-      $('crm-fu').addEventListener('click', () => {
-        this.followUpOnly = !this.followUpOnly;
+      $('crm-poster').value = this.filterPoster;
+      $('crm-sort').value = this.sortBy;
+      $('crm-min-age').value = this.minAgeFilter;
+      $('crm-max-age').value = this.maxAgeFilter;
+
+      const syncToggles = () => {
+        $('crm-ex').classList.toggle('on', this.hideExcludes);
+        $('crm-loc').classList.toggle('on', this.localOnly);
         $('crm-fu').classList.toggle('on', this.followUpOnly);
-        this.refresh();
-      });
+      };
+      syncToggles();
+
+      $('crm-q').addEventListener('input', (e) => { this.searchQuery = e.target.value; this.refresh(); });
+      $('crm-poster').addEventListener('change', (e) => { this.filterPoster = e.target.value; this.refresh(); });
+      $('crm-sort').addEventListener('change', (e) => { this.sortBy = e.target.value; this.refresh(); });
+      $('crm-min-age').addEventListener('input', (e) => { this.minAgeFilter = e.target.value; this.refresh(); });
+      $('crm-max-age').addEventListener('input', (e) => { this.maxAgeFilter = e.target.value; this.refresh(); });
+      $('crm-ex').addEventListener('click', () => { this.hideExcludes = !this.hideExcludes; syncToggles(); this.refresh(); });
+      $('crm-loc').addEventListener('click', () => { this.localOnly = !this.localOnly; syncToggles(); this.refresh(); });
+      $('crm-fu').addEventListener('click', () => { this.followUpOnly = !this.followUpOnly; syncToggles(); this.refresh(); });
+
       $('crm-json').addEventListener('click', () => {
         downloadText(`Reddit-R4R-CRM-${new Date().toISOString().slice(0, 10)}.json`, Store.exportAll());
       });
@@ -1305,6 +1631,8 @@
           lines.push(`## [u/${e.username}](${e.latestUrl}) — ${st}`);
           if (e.latestTitle) lines.push(`* **Post:** ${e.latestTitle} (r/${e.latestSub})`);
           if (e.lastContacted) lines.push(`* **Last Contacted:** ${e.lastContacted}`);
+          if (e.ruleHits.length > 0) lines.push(`* **Matches:** ${e.ruleHits.map(h => `${h.label} (${h.keyword})`).join(', ')}`);
+          if (e.excludeHits.length > 0) lines.push(`* **Excludes:** ${e.excludeHits.join(', ')}`);
           if (e.note) lines.push(`> **Note:** ${e.note}`);
           if (e.latestBody) lines.push(`\n${e.latestBody.slice(0, 600)}${e.latestBody.length > 600 ? '…' : ''}`);
           lines.push('\n---\n');
@@ -1343,9 +1671,20 @@
       }
 
       const q = this.searchQuery.trim().toLowerCase();
+      const minA = normalizeValidAge(this.minAgeFilter);
+      const maxA = normalizeValidAge(this.maxAgeFilter);
+
       const filtered = all.filter(e => {
         if (this.filterStatus === 'noted' && !e.note.trim()) return false;
         else if (this.filterStatus !== 'all' && this.filterStatus !== 'noted' && e.status !== this.filterStatus) return false;
+        if (this.filterPoster !== 'all') {
+          const cat = e.posterCat || 'unknown';
+          if (cat !== this.filterPoster) return false;
+        }
+        if (minA !== null && (typeof e.age !== 'number' || e.age < minA)) return false;
+        if (maxA !== null && (typeof e.age !== 'number' || e.age > maxA)) return false;
+        if (this.hideExcludes && e.excludeHits.length > 0) return false;
+        if (this.localOnly && !e.isLocal) return false;
         if (this.followUpOnly && !e.followUpDue) return false;
         if (q) {
           const hay = `${e.username} ${e.latestTitle} ${e.latestSub} ${e.note} ${e.latestBody}`.toLowerCase();
@@ -1354,7 +1693,18 @@
         return true;
       });
 
-      filtered.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const stageRank = (st) => st === 'met' ? 40 : st === 'talking' ? 30 : st === 'messaged' ? 20 : st === 'shortlist' ? 10 : st === 'hidden' ? -20 : 0;
+      filtered.sort((a, b) => {
+        if (this.sortBy === 'alpha') return a.username.localeCompare(b.username);
+        if (this.sortBy === 'matches') return (b.ruleHits.length - a.ruleHits.length) || (b.updatedAt - a.updatedAt);
+        if (this.sortBy === 'priority') {
+          const sa = stageRank(a.status) + (a.note.trim() ? 15 : 0) + a.ruleHits.length * 3;
+          const sb = stageRank(b.status) + (b.note.trim() ? 15 : 0) + b.ruleHits.length * 3;
+          return (sb - sa) || (b.updatedAt - a.updatedAt);
+        }
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+
       this.lastEntries = filtered;
       $('crm-sum').textContent = `Showing ${filtered.length} of ${all.length}`;
 
@@ -1384,11 +1734,26 @@
         left.appendChild(a);
         if (e.latestSub) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = `r/${e.latestSub}`; left.appendChild(p); }
         if (e.age) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = `${e.age}y`; left.appendChild(p); }
+        if (e.posterCat) { const p = document.createElement('span'); p.className = 'pill'; p.textContent = e.posterCat; left.appendChild(p); }
         if (e.lastContacted) {
           const p = document.createElement('span');
           p.className = 'pill';
           p.style.color = e.followUpDue ? '#c9a227' : '#d4d4d8';
           p.textContent = e.followUpDue ? `⏰ Contacted ${e.lastContacted} (${e.daysSinceContact}d)` : `Contacted ${e.lastContacted}`;
+          left.appendChild(p);
+        }
+        for (const h of e.ruleHits) {
+          const p = document.createElement('span');
+          p.className = 'pill';
+          p.style.color = h.color;
+          p.style.borderColor = hexToRgba(h.color, 0.5);
+          p.textContent = `${h.label}: ${h.keyword}`;
+          left.appendChild(p);
+        }
+        for (const ex of e.excludeHits.slice(0, 3)) {
+          const p = document.createElement('span');
+          p.className = 'pill pill-ex';
+          p.textContent = `-${ex}`;
           left.appendChild(p);
         }
 
@@ -1451,12 +1816,14 @@
   };
 
   // =========================================================================
-  // 8. SHADOW DOM FLOATING HUD (MOVABLE — DEFAULT BOTTOM-LEFT TO CLEAR CHAT)
+  // 8. SHADOW DOM FLOATING HUD (PACKS, TEMPLATES, KEYBINDS & FILTERS)
   // =========================================================================
   const Hud = {
     host: null,
     shadow: null,
     expanded: false,
+    draftKeys: null,
+    capturingKey: null,
 
     hide() { if (this.host) this.host.style.display = 'none'; },
 
@@ -1466,20 +1833,10 @@
       this.host.style.bottom = '';
       this.host.style.left = '';
       this.host.style.right = '';
-      if (pos === 'top-left') {
-        this.host.style.top = '64px';
-        this.host.style.left = '16px';
-      } else if (pos === 'top-right') {
-        this.host.style.top = '64px';
-        this.host.style.right = '16px';
-      } else if (pos === 'bottom-right') {
-        this.host.style.bottom = '16px';
-        this.host.style.right = '16px';
-      } else {
-        // Default: bottom-left (stays clear of Reddit's bottom-right chat window)
-        this.host.style.bottom = '16px';
-        this.host.style.left = '16px';
-      }
+      if (pos === 'top-left') { this.host.style.top = '64px'; this.host.style.left = '16px'; }
+      else if (pos === 'top-right') { this.host.style.top = '64px'; this.host.style.right = '16px'; }
+      else if (pos === 'bottom-right') { this.host.style.bottom = '16px'; this.host.style.right = '16px'; }
+      else { this.host.style.bottom = '16px'; this.host.style.left = '16px'; }
     },
 
     init() {
@@ -1499,7 +1856,7 @@
         <style>
           :host { all: initial; font-family: system-ui,-apple-system,sans-serif; font-size: 12px; color: #e4e4e7; }
           * { box-sizing: border-box; }
-          .box { background: rgba(20,20,24,0.96); backdrop-filter: blur(10px); border: 1px solid #383842; border-radius: 10px; padding: 8px 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.75); width: min(470px, calc(100vw - 32px)); max-height: 82vh; overflow-y: auto; }
+          .box { background: rgba(20,20,24,0.96); backdrop-filter: blur(10px); border: 1px solid #383842; border-radius: 10px; padding: 8px 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.75); width: min(490px, calc(100vw - 32px)); max-height: 84vh; overflow-y: auto; }
           .box.collapsed { width: auto; }
           .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
           .sec { background: #17171c; border: 1px solid #2b2b34; border-radius: 7px; padding: 7px 9px; display: flex; flex-direction: column; gap: 6px; }
@@ -1515,6 +1872,9 @@
           input[type="text"], input[type="number"], select, textarea { background: #1d1d23; color: #f4f4f5; border: 1px solid #3e3e48; border-radius: 5px; padding: 4px 6px; font-size: 11px; width: 100%; font-family: inherit; }
           input[type="color"] { width: 24px; height: 22px; padding: 0; border: 1px solid #52525b; border-radius: 4px; background: transparent; cursor: pointer; }
           .rule-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+          .tpl-card { background: #131317; border: 1px solid #2a2a33; border-radius: 5px; padding: 5px 6px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+          .kb-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #cbd5e1; padding: 1px 0; }
+          .kb-btn { min-width: 88px; text-align: center; font-family: ui-monospace, monospace; }
         </style>
         <div class="box collapsed" id="box">
           <div class="row">
@@ -1543,6 +1903,12 @@
                     <button type="button" class="sky" id="btn-load-pack">Load</button>
                   </div>
                 </label>
+              </div>
+              <div class="row">
+                <input type="text" id="in-pack-name" placeholder="New pack name..." style="flex:1;">
+                <button type="button" id="btn-save-pack">Save Pack</button>
+                <button type="button" id="btn-exp-pack">Export Pack</button>
+                <button type="button" id="btn-imp-pack">Import Pack</button>
               </div>
             </div>
 
@@ -1581,7 +1947,11 @@
                 <label class="inline"><input type="checkbox" id="in-nsfw"> Hide NSFW Posts</label>
                 <label class="inline"><input type="checkbox" id="in-comments"> Filter Comments</label>
               </div>
-              <label class="inline"><input type="checkbox" id="in-dedupe"> Hide Duplicate Crossposts (same author + title)</label>
+              <div class="grid2">
+                <label class="inline"><input type="checkbox" id="in-dedupe"> Dedupe Crossposts</label>
+                <label class="inline"><input type="checkbox" id="in-previews"> Cache Feed Previews</label>
+              </div>
+              <label class="inline"><input type="checkbox" id="in-chat-strip"> Show CRM Bar in Chat / Inbox</label>
               <div class="grid2">
                 <label>Min Preview Chars (0 = off)
                   <input type="number" id="in-min-chars" min="0" max="1000">
@@ -1598,9 +1968,29 @@
                 <button type="button" id="btn-add-rule">+ Category</button>
               </div>
               <div id="rules-list"></div>
-              <label style="margin-top:4px;">Excludes (negation-safe: "no findom" won't trigger)
-                <textarea id="in-excludes" rows="2"></textarea>
+              <label style="margin-top:4px;">Excludes (supports emojis like 🍃 🍁, drugs/alcohol, D/s &amp; negation-safe prose)
+                <textarea id="in-excludes" rows="3"></textarea>
               </label>
+            </div>
+
+            <div class="sec">
+              <div class="row" style="justify-content:space-between;">
+                <strong style="font-size:11px;">Outreach Templates ({username}, {overlap})</strong>
+                <div class="row">
+                  <button type="button" id="btn-reset-tpls">Reset</button>
+                  <button type="button" id="btn-add-tpl">+ Template</button>
+                </div>
+              </div>
+              <div id="tpls-list"></div>
+            </div>
+
+            <div class="sec">
+              <div class="row" style="justify-content:space-between;">
+                <strong style="font-size:11px;">Keyboard Shortcuts</strong>
+                <button type="button" id="btn-reset-keys">Reset Keys</button>
+              </div>
+              <label class="inline"><input type="checkbox" id="in-kb-nav"> Enable keyboard post navigation</label>
+              <div id="kb-list"></div>
             </div>
 
             <div class="sec">
@@ -1622,6 +2012,16 @@
 
       const $ = (id) => this.shadow.getElementById(id);
 
+      const refreshPackSelect = () => {
+        const sel = $('in-pack');
+        sel.innerHTML = '';
+        for (const p of Object.values(Store.getAllPacks())) {
+          const o = document.createElement('option');
+          o.value = p.id; o.textContent = p.name; o.title = p.description;
+          sel.appendChild(o);
+        }
+      };
+
       const addRuleRow = (rule = { label: 'Tag', color: '#4ade80', keywords: [] }) => {
         const row = document.createElement('div');
         row.className = 'rule-row';
@@ -1635,16 +2035,57 @@
         $('rules-list').appendChild(row);
       };
 
+      const addTplRow = (tpl = { id: `tpl_${Date.now()}`, title: 'Template', body: '' }) => {
+        const card = document.createElement('div');
+        card.className = 'tpl-card';
+        card.dataset.tplId = tpl.id || `tpl_${Date.now()}`;
+        const top = document.createElement('div');
+        top.className = 'row';
+        const ti = document.createElement('input'); ti.type = 'text'; ti.value = tpl.title || ''; ti.placeholder = 'Title'; ti.style.flex = '1';
+        const xb = document.createElement('button'); xb.type = 'button'; xb.textContent = '×'; xb.style.color = '#fca5a5';
+        xb.addEventListener('click', () => card.remove());
+        const ta = document.createElement('textarea'); ta.rows = 2; ta.value = tpl.body || ''; ta.placeholder = 'Message template...';
+        top.append(ti, xb);
+        card.append(top, ta);
+        $('tpls-list').appendChild(card);
+      };
+
+      const renderKbRows = () => {
+        const wrap = $('kb-list');
+        wrap.innerHTML = '';
+        for (const item of KEYBIND_LABELS) {
+          const row = document.createElement('div');
+          row.className = 'kb-row';
+          const lbl = document.createElement('span'); lbl.textContent = item.label;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'kb-btn';
+          btn.textContent = this.capturingKey === item.key ? 'Press key…' : (this.draftKeys[item.key] || 'Unbound');
+          btn.addEventListener('click', () => {
+            this.capturingKey = this.capturingKey === item.key ? null : item.key;
+            renderKbRows();
+          });
+          row.append(lbl, btn);
+          wrap.appendChild(row);
+        }
+      };
+
+      this.shadow.addEventListener('keydown', (e) => {
+        if (!this.capturingKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { this.capturingKey = null; renderKbRows(); return; }
+        if (e.key === 'Backspace' || e.key === 'Delete') { this.draftKeys[this.capturingKey] = ''; this.capturingKey = null; renderKbRows(); return; }
+        const combo = formatKeyCombo(e);
+        if (combo) { this.draftKeys[this.capturingKey] = combo; this.capturingKey = null; renderKbRows(); }
+      }, true);
+
       const syncForm = () => {
         const s = Store.getSettings();
+        this.draftKeys = Object.assign({}, s.keybinds);
+        this.capturingKey = null;
+        refreshPackSelect();
         $('in-pos').value = s.hudPosition || 'bottom-left';
-        const sel = $('in-pack');
-        sel.innerHTML = '';
-        for (const p of Object.values(PRESET_PACKS)) {
-          const o = document.createElement('option');
-          o.value = p.id; o.textContent = p.name; o.title = p.description;
-          sel.appendChild(o);
-        }
         $('in-p-f').checked = s.allowedPosters.female !== false;
         $('in-p-m').checked = Boolean(s.allowedPosters.male);
         $('in-p-c').checked = Boolean(s.allowedPosters.couple);
@@ -1661,15 +2102,27 @@
         $('in-nsfw').checked = Boolean(s.hideNsfw);
         $('in-comments').checked = s.filterComments !== false;
         $('in-dedupe').checked = s.dedupeCrossposts !== false;
+        $('in-previews').checked = s.cacheFeedPreviews !== false;
+        $('in-chat-strip').checked = s.enableChatStrip !== false;
         $('in-min-chars').value = s.minPreviewChars || 0;
         $('in-subs').value = (s.allowedSubs || []).join(', ');
         $('in-excludes').value = (s.excludeKeywords || []).join(', ');
+        $('in-kb-nav').checked = Boolean(s.keybinds.navEnabled);
 
         $('rules-list').innerHTML = '';
         for (const r of s.highlightRules) addRuleRow(r);
 
+        $('tpls-list').innerHTML = '';
+        for (const t of s.messageTemplates) addTplRow(t);
+
+        renderKbRows();
         const st = Store.getStats();
         $('store-stats').textContent = `${st.kb} KB (${st.authors} authors, ${st.posts} posts)`;
+      };
+
+      const setMsg = (txt) => {
+        $('hud-msg').textContent = txt;
+        setTimeout(() => { if ($('hud-msg')) $('hud-msg').textContent = ''; }, 3000);
       };
 
       $('in-pos').addEventListener('change', (e) => {
@@ -1689,35 +2142,66 @@
       $('btn-mode').addEventListener('click', () => {
         const s = Store.getSettings();
         Store.saveSettings({ hideMode: s.hideMode === 'remove' ? 'dim' : 'remove' });
-        this.syncQuick();
-        runAll();
+        this.syncQuick(); runAll();
       });
       $('btn-view').addEventListener('click', () => {
         const cur = Store.getSettings().cardViewMode || 'full';
         const next = VIEW_MODES[(VIEW_MODES.indexOf(cur) + 1) % VIEW_MODES.length];
         cardViewOverrides.clear();
         Store.saveSettings({ cardViewMode: next });
-        this.syncQuick();
-        runAll();
+        this.syncQuick(); runAll();
       });
       $('btn-show').addEventListener('click', () => {
         Store.saveSettings({ showFiltered: !Store.getSettings().showFiltered });
-        this.syncQuick();
-        runAll();
+        this.syncQuick(); runAll();
       });
       $('btn-pause').addEventListener('click', () => {
         Store.saveSettings({ paused: !Store.getSettings().paused });
-        this.syncQuick();
-        runAll();
+        this.syncQuick(); runAll();
       });
+
       $('btn-add-rule').addEventListener('click', () => addRuleRow());
+      $('btn-add-tpl').addEventListener('click', () => addTplRow());
+      $('btn-reset-tpls').addEventListener('click', () => {
+        Store.saveSettings({ messageTemplates: JSON.parse(JSON.stringify(DEFAULT_MESSAGE_TEMPLATES)) });
+        syncForm(); setMsg('✓ Templates reset');
+      });
+      $('btn-reset-keys').addEventListener('click', () => {
+        Store.saveSettings({ keybinds: Object.assign({}, DEFAULT_KEYBINDS) });
+        syncForm(); setMsg('✓ Keybinds reset');
+      });
 
       $('btn-load-pack').addEventListener('click', () => {
         const res = Store.applyPresetPack($('in-pack').value);
-        syncForm();
-        runAll();
-        $('hud-msg').textContent = `✓ Loaded +${res.rulesAdded} terms, +${res.excludesAdded} excludes (${res.dupes} dupes skipped)`;
-        setTimeout(() => { $('hud-msg').textContent = ''; }, 3000);
+        syncForm(); runAll();
+        setMsg(`✓ Loaded +${res.rulesAdded} terms, +${res.excludesAdded} excludes (${res.dupes} dupes skipped)`);
+      });
+
+      $('btn-save-pack').addEventListener('click', () => {
+        const pack = Store.buildPackFromCurrent($('in-pack-name').value);
+        const s = Store.getSettings();
+        Store.saveSettings({ customPacks: [...s.customPacks, pack] });
+        $('in-pack-name').value = '';
+        refreshPackSelect();
+        $('in-pack').value = pack.id;
+        setMsg(`✓ Saved pack "${pack.name}"`);
+      });
+
+      $('btn-exp-pack').addEventListener('click', () => {
+        const pack = Store.buildPackFromCurrent($('in-pack-name').value || 'Reddit-R4R-Pack');
+        downloadText(`${pack.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, JSON.stringify(pack, null, 2));
+        setMsg(`✓ Exported "${pack.name}"`);
+      });
+
+      $('btn-imp-pack').addEventListener('click', () => {
+        promptJsonUpload((raw, fname) => {
+          try {
+            const p = Store.importPackJson(raw);
+            refreshPackSelect();
+            $('in-pack').value = p.id;
+            setMsg(`✓ Imported "${p.name}" from ${fname}`);
+          } catch (err) { setMsg(`✕ ${err.message}`); }
+        });
       });
 
       const parseCsv = (v) => v.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
@@ -1733,8 +2217,17 @@
           }
         });
         const { unique: cleanEx } = deduplicateTerms($('in-excludes').value.split(','), seen);
+
+        const tpls = [];
+        $('tpls-list').querySelectorAll('.tpl-card').forEach((card, i) => {
+          const title = card.querySelector('input[type="text"]').value.trim() || `Template ${i + 1}`;
+          const body = card.querySelector('textarea').value.trim();
+          if (body) tpls.push({ id: card.dataset.tplId || `tpl_${i}`, title, body });
+        });
+
         const minA = normalizeValidAge($('in-min-age').value) ?? 18;
         const maxA = normalizeValidAge($('in-max-age').value) ?? 99;
+        const nextKeys = Object.assign({}, this.draftKeys, { navEnabled: $('in-kb-nav').checked });
 
         const next = Store.saveSettings({
           hudPosition: $('in-pos').value,
@@ -1756,23 +2249,26 @@
           hideNsfw: $('in-nsfw').checked,
           filterComments: $('in-comments').checked,
           dedupeCrossposts: $('in-dedupe').checked,
+          cacheFeedPreviews: $('in-previews').checked,
+          enableChatStrip: $('in-chat-strip').checked,
           minPreviewChars: Math.max(0, parseInt($('in-min-chars').value, 10) || 0),
           allowedSubs: parseCsv($('in-subs').value),
           highlightRules: rules,
-          excludeKeywords: cleanEx
+          excludeKeywords: cleanEx,
+          messageTemplates: tpls,
+          keybinds: nextKeys
         });
+
         this.applyPosition(next.hudPosition);
         syncForm();
         runAll();
-        $('hud-msg').textContent = '✓ Settings saved & applied';
-        setTimeout(() => { $('hud-msg').textContent = ''; }, 2500);
+        setMsg('✓ Settings saved & applied');
       });
 
       $('btn-prune').addEventListener('click', () => {
         const n = Store.pruneExpired();
         syncForm();
-        $('hud-msg').textContent = `✓ Pruned ${n} expired posts`;
-        setTimeout(() => { $('hud-msg').textContent = ''; }, 2500);
+        setMsg(`✓ Pruned ${n} expired posts`);
       });
 
       $('btn-export').addEventListener('click', () => {
@@ -1780,23 +2276,14 @@
       });
 
       $('btn-import').addEventListener('click', () => {
-        const inp = document.createElement('input');
-        inp.type = 'file'; inp.accept = '.json';
-        inp.addEventListener('change', () => {
-          const f = inp.files?.[0];
-          if (!f) return;
-          const r = new FileReader();
-          r.onload = () => {
-            try {
-              Store.importAll(String(r.result || ''));
-              this.applyPosition(Store.getSettings().hudPosition);
-              syncForm(); this.syncQuick(); runAll();
-              $('hud-msg').textContent = '✓ Backup restored';
-            } catch (err) { $('hud-msg').textContent = `✕ ${err.message}`; }
-          };
-          r.readAsText(f);
+        promptJsonUpload((raw) => {
+          try {
+            Store.importAll(raw);
+            this.applyPosition(Store.getSettings().hudPosition);
+            syncForm(); this.syncQuick(); runAll();
+            setMsg('✓ Backup restored');
+          } catch (err) { setMsg(`✕ ${err.message}`); }
         });
-        inp.click();
       });
 
       this.syncQuick();
@@ -1846,22 +2333,20 @@
 
     Hud.init();
     const settings = Store.getSettings();
+    enhanceChatStrip(settings);
+
+    if (isChatOrInboxPage()) {
+      Hud.updateCounts(0, 0);
+      Hud.syncQuick();
+      return;
+    }
+
     const posts = extractPostsFromDom();
     const seenAuthorTitles = new Set();
     let vis = 0;
     let hid = 0;
 
     for (const post of posts) {
-      if (isPostDetailPage() && post.body && post.body.length > 20) {
-        const prev = Store.getPost(post.id);
-        if (!prev || prev.body !== post.body) {
-          const parsed = parseR4RMetadata(post.title, post.flair);
-          Store.setPost(post.id, { author: post.author, title: post.title, url: post.url, sub: post.sub, flair: post.flair, body: post.body });
-          const a = Store.getAuthor(post.author);
-          if (a) Store.setAuthor(post.author, { lastSeen: new Date().toISOString().slice(0, 10), age: a.age ?? parsed.age, posterCat: a.posterCat ?? parsed.posterCat });
-        }
-      }
-
       let isDupCrosspost = false;
       if (settings.dedupeCrossposts && !isPostDetailPage() && post.author) {
         const fp = `${post.author.toLowerCase()}::${normalizeTermKey(post.title)}`;
@@ -1880,13 +2365,29 @@
       }
 
       const evalRes = evaluatePost(post, settings, isDupCrosspost);
+
+      if (isPostDetailPage() && post.body && post.body.length > 20) {
+        const prev = Store.getPost(post.id);
+        if (!prev || prev.body !== post.body) {
+          Store.setPost(post.id, { author: post.author, title: post.title, url: post.url, sub: post.sub, flair: post.flair, body: post.body });
+          if (post.author) {
+            Store.setAuthor(post.author, { lastSeen: new Date().toISOString().slice(0, 10), age: evalRes.parsed.age, posterCat: evalRes.parsed.posterCat });
+          }
+        }
+      } else if (settings.cacheFeedPreviews && !evalRes.isFiltered && post.preview && post.preview.length > 24 && post.author) {
+        const prev = Store.getPost(post.id);
+        if (!prev || (!prev.body && prev.preview !== post.preview)) {
+          Store.setPost(post.id, { author: post.author, title: post.title, url: post.url, sub: post.sub, flair: post.flair, preview: post.preview });
+        }
+      }
+
       const effView = settings.cardViewMode === 'off' ? 'off' : (cardViewOverrides.get(post.id) || settings.cardViewMode || 'full');
 
       const sig = JSON.stringify({
         id: post.id, st: evalRes.effectiveStatus, note: evalRes.authorRec?.note,
         r: evalRes.reasons, h: evalRes.ruleHits.map(x => x.keyword),
         v: effView, m: settings.hideMode, sf: settings.showFiltered, op: settings.dimOpacity,
-        hasBody: Boolean(evalRes.postRec?.body), dup: isDupCrosspost
+        hasBody: Boolean(evalRes.postRec?.body || evalRes.postRec?.preview), dup: isDupCrosspost
       });
 
       post.wrapEl.classList.add('rr4r-card-tracked');
@@ -1944,7 +2445,7 @@
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1) continue;
         if (n.id === 'rr4r-hud-host' || n.id === 'rr4r-crm-host' || n.id === 'rr4r-toast') continue;
-        if (typeof n.className === 'string' && n.className.includes('rr4r-')) continue;
+        if (typeof n.className === 'string' && (n.className.includes('rr4r-') || n.className.includes('rr4r-chat-strip'))) continue;
         schedule();
         return;
       }
@@ -1952,34 +2453,40 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!isR4RScope()) return;
+    if (Hud.capturingKey || !isR4RScope()) return;
     const editing = isEditableEvent(e);
     const hasMod = e.altKey || e.ctrlKey || e.metaKey;
     if (editing && !hasMod) return;
 
-    const kb = Store.getSettings().keybinds || DEFAULT_KEYBINDS;
-    if (e.altKey && e.key.toLowerCase() === 'c') {
+    const settings = Store.getSettings();
+    const kb = settings.keybinds || DEFAULT_KEYBINDS;
+
+    if (kb.toggleCrm && matchesKeyCombo(e, kb.toggleCrm)) {
       e.preventDefault();
       CrmModal.isOpen ? CrmModal.close() : CrmModal.open();
       return;
     }
-    if (Store.getSettings().paused || CrmModal.isOpen || editing || !kb.navEnabled) return;
 
-    const k = e.key.toLowerCase();
-    if (k === kb.nextCard) { e.preventDefault(); CardNavigator.step(1); }
-    else if (k === kb.prevCard) { e.preventDefault(); CardNavigator.step(-1); }
-    else if (k === kb.shortlist) { e.preventDefault(); CardNavigator.act('shortlist'); }
-    else if (k === kb.pass) { e.preventDefault(); CardNavigator.act('pass'); }
-    else if (k === kb.note) { e.preventDefault(); CardNavigator.act('note'); }
-    else if (k === kb.openTab) { e.preventDefault(); CardNavigator.act('openTab'); }
-    else if (k === kb.toggleMinimal) { e.preventDefault(); CardNavigator.act('toggleMinimal'); }
-    else if (k === kb.cycleView) {
+    if (settings.paused || CrmModal.isOpen || editing) return;
+
+    if (kb.cycleView && matchesKeyCombo(e, kb.cycleView)) {
       e.preventDefault();
-      const cur = Store.getSettings().cardViewMode || 'full';
-      Store.saveSettings({ cardViewMode: VIEW_MODES[(VIEW_MODES.indexOf(cur) + 1) % VIEW_MODES.length] });
+      const cur = settings.cardViewMode || 'full';
       cardViewOverrides.clear();
+      Store.saveSettings({ cardViewMode: VIEW_MODES[(VIEW_MODES.indexOf(cur) + 1) % VIEW_MODES.length] });
       runAll();
+      return;
     }
+
+    if (!kb.navEnabled) return;
+
+    if (kb.nextCard && matchesKeyCombo(e, kb.nextCard)) { e.preventDefault(); CardNavigator.step(1); }
+    else if (kb.prevCard && matchesKeyCombo(e, kb.prevCard)) { e.preventDefault(); CardNavigator.step(-1); }
+    else if (kb.toggleMinimal && matchesKeyCombo(e, kb.toggleMinimal)) { e.preventDefault(); CardNavigator.act('toggleMinimal'); }
+    else if (kb.shortlist && matchesKeyCombo(e, kb.shortlist)) { e.preventDefault(); CardNavigator.act('shortlist'); }
+    else if (kb.pass && matchesKeyCombo(e, kb.pass)) { e.preventDefault(); CardNavigator.act('pass'); }
+    else if (kb.note && matchesKeyCombo(e, kb.note)) { e.preventDefault(); CardNavigator.act('note'); }
+    else if (kb.openTab && matchesKeyCombo(e, kb.openTab)) { e.preventDefault(); CardNavigator.act('openTab'); }
   });
 
   Store.pruneExpired();
