@@ -1,5 +1,7 @@
 # Reddit R4R Local Filter & CRM - User Manual
 
+**Documented script version:** 2.1.3
+
 This manual explains how to install, configure, and operate the Reddit R4R Local Filter & CRM userscript.
 
 ## Contents
@@ -101,6 +103,19 @@ Press <kbd>Alt</kbd>+<kbd>C</kbd> or select **CRM** in the HUD to open:
 - JSON and Markdown downloads
 - Record deletion
 
+### Version 2.1.3 additions
+
+The current release also provides:
+
+- CRM poster, age, exclude, local, and follow-up filters
+- CRM sorting by recent activity, highlight matches, pipeline priority, or username
+- Custom pack creation and JSON import/export
+- Direct template editing in the HUD
+- A shortcut recorder and keybind remapping
+- Optional feed-preview caching
+- An author-aware chat/inbox CRM strip
+- Expanded substance, alcohol, D/s, and emoji excludes
+
 ## Configuring Filters
 
 Expand the HUD and save all changes from **Save & Apply**.
@@ -175,6 +190,24 @@ This is text-based matching, not verified geolocation.
 
 Enable **Hide Duplicate Crossposts** to detect repeated author-and-title pairs on the current feed.
 
+### Feed Preview Caching
+
+Enable **Cache Feed Previews** to store previews for visible feed posts.
+
+The script caches a preview only when:
+
+- The post is not already rejected by the active filters
+- The preview is more than 24 characters
+- The post has an author
+
+Full post-detail bodies are cached separately when at least 20 characters are available. Disable this option if you prefer to cache only post-detail bodies.
+
+### Chat / Inbox CRM Strip
+
+Enable **Show CRM Bar in Chat / Inbox** to show a compact CRM strip on supported chat, DM, compose, or inbox paths.
+
+The strip detects the conversation partner, then supports stage changes, notes, and template selection. Selecting a template tries to insert it into a visible composer. If no composer is found, the script falls back to the clipboard.
+
 ### Minimum Preview Characters
 
 Use `0` to disable this check.
@@ -206,6 +239,8 @@ Enter comma-separated terms:
 ```text
 onlyfans, seller, tribute, findom, telegram, kik, hookup, fwb
 ```
+
+Version 2.1.3 also defaults to broader substance, alcohol, D/s, and emoji terms, including `weed`, `marijuana`, `booze`, `beer`, `dom`, `submissive`, `onlyfans`, `🍃`, `🍁`, `🍄`, `🍺`, and `🍷`.
 
 The script removes common negative phrases and hard-limit lines before matching excludes. This is a heuristic, not guaranteed natural-language parsing.
 
@@ -423,6 +458,24 @@ poly
 u/example
 ```
 
+### CRM filters and sorting
+
+The CRM control row adds:
+
+| Control | Effect |
+| --- | --- |
+| Poster | Filters female, male, couple, other, or unknown poster category |
+| Min age / Max age | Filters entries to a readable age range |
+| Most Recent | Sorts by latest post/cache update |
+| Most Matches | Sorts by the number of highlight-rule matches |
+| Pipeline & Notes | Prioritizes pipeline stage and notes, then highlight matches |
+| Username | Sorts alphabetically |
+| Hide Excludes | Removes entries whose title, flair, body, or note matches configured excludes |
+| Local Only | Keeps entries whose text matches configured local regions |
+| Follow-Up Due | Keeps only Messaged or Talking entries at least five days overdue |
+
+Filters combine with status tabs and free-text search.
+
 ### Edit, delete, and export
 
 - Editing a note and leaving the textarea saves it.
@@ -441,6 +494,55 @@ Preset packs merge new terms into existing settings and skip duplicate normalize
 | Poly, Sober & Neurodivergent | Relationship structure, sobriety, direct communication |
 | Sensory & Sensation | Sensory/tactile terms and reduced D/s/protocol noise |
 | Anti-Seller & Anti-Hookup | Commercial funnels and off-platform redirects |
+
+### Create a custom pack
+
+1. Configure the highlight categories and excludes you want to save.
+2. Enter a name under **New pack name**.
+3. Select **Save Pack**.
+
+The pack is added to the preset selector for the current userscript settings.
+
+Use **Export Pack** to download the current highlight/exclude configuration as JSON. Use **Import Pack** to load a valid pack JSON file. Imported packs are stored in `settings.customPacks`.
+
+Example pack structure:
+
+```json
+{
+  "name": "My Local Sober Pack",
+  "description": "Local, sober, and low-drama profile terms.",
+  "highlightRules": [
+    {
+      "label": "Local / Sober",
+      "color": "#4ade80",
+      "keywords": ["portland", "pdx", "sober"]
+    }
+  ],
+  "excludeKeywords": ["onlyfans", "hookup", "telegram"]
+}
+```
+
+### Edit templates
+
+The HUD template section can add, edit, remove, or reset templates. A template can contain:
+
+```text
+{username}
+{overlap}
+```
+
+The template editor saves changes only after **Save & Apply**. Select **Reset** to restore the built-in 2.1.3 templates.
+
+### Remap keyboard shortcuts
+
+Select a keybind button in the HUD and press the desired key or key combination. Supported modifiers include Ctrl, Alt, Shift, and Meta when applicable.
+
+- <kbd>Esc</kbd> cancels capture
+- <kbd>Backspace</kbd> or <kbd>Delete</kbd> unbinds the action
+- **Reset Keys** restores the 2.1.3 defaults
+- **Enable keyboard post navigation** controls navigation and focused-post actions
+
+The dedicated Toggle CRM binding remains available while the CRM or post navigation is open, subject to editable-field protection.
 
 ### Batch tab opener
 
@@ -484,6 +586,22 @@ Comment filtering is a visual aid; it does not alter Reddit's comment state.
 
 Navigation keys are ignored in text fields and editable elements. They are disabled when paused.
 
+All nine shortcuts are remappable in the HUD, including the CRM toggle and navigation controls.
+
+## Chat and Inbox Usage
+
+When **Show CRM Bar in Chat / Inbox** is enabled, the script looks for a username in supported message/chat paths or nearby user links.
+
+The bar can:
+
+- Set or clear the partner's CRM stage
+- Add or edit a private note
+- Select a template
+- Insert the template into a visible text area or contenteditable composer
+- Copy the template when no editable composer is found
+
+Template overlap text uses `shared values` on the chat-strip path because no post highlight data is attached to the conversation.
+
 ## Storage and Backups
 
 ### Local storage keys
@@ -504,7 +622,7 @@ Example structure:
 
 ```json
 {
-  "version": "2.0.2",
+  "version": "2.1.3",
   "exportedAt": "2026-12-14T00:00:00.000Z",
   "settings": {},
   "authors": {},

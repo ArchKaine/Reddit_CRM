@@ -1,7 +1,7 @@
 # Reddit R4R Local Filter & CRM
 
 [![Userscript](https://img.shields.io/badge/userscript-Violentmonkey%20%7C%20Tampermonkey-blue)](https://violentmonkey.github.io/)
-[![Version](https://img.shields.io/badge/version-2.0.2-informational)](./Reddit_CRM.js)
+[![Version](https://img.shields.io/badge/version-2.1.3-informational)](./Reddit_CRM.js)
 
 Reddit R4R Local Filter & CRM is a browser userscript for filtering Reddit Relationship / Redditor-for-Relationship feeds and keeping a private, local pipeline of posts and authors. It runs directly on Reddit, reads the visible Reddit DOM, and does not use Reddit API requests or a separate backend.
 
@@ -29,6 +29,13 @@ For detailed procedures and worked examples, see the [User Manual](./docs/USER_M
 - **Keyboard navigation:** Move between posts and shortlist, pass, note, open, or change the card view.
 - **Full-screen CRM modal:** Search, filter, update, and export tracked authors and posts.
 - **Backups:** Export/import settings, author records, and post records as JSON.
+- **CRM filters and sorting:** Filter CRM entries by poster category, age range, excludes, local status, or follow-up status; sort by recent, matches, pipeline priority, or username.
+- **Custom preset packs:** Save the current highlight/exclude configuration as a named pack, export it, or import a JSON pack.
+- **Template editor:** Add, edit, remove, and reset outreach templates directly in the HUD.
+- **Keybind remapper:** Capture or unbind shortcuts for CRM, view cycling, navigation, shortlist, pass, note, and tab actions.
+- **Chat and inbox context strip:** Open an author-aware CRM strip in supported Reddit chat/inbox URLs to update stage, notes, or insert templates.
+- **Optional feed preview caching:** Cache visible feed previews while preserving the full-page body-cache behavior.
+- **Expanded term matching:** Default excludes now include additional substance, alcohol, D/s, emoji, and casual-funnel terms.
 
 ## Compatibility
 
@@ -68,6 +75,8 @@ You can also install it manually:
 5. Add highlight categories and exclude terms, then select **Save & Apply**.
 6. Use each post card's controls to shortlist, stage, pass, or add a private note.
 7. Press <kbd>Alt</kbd>+<kbd>C</kbd> to open the full-screen CRM.
+
+Version 2.1.3 also exposes template editing, keybind remapping, custom preset-pack I/O, feed-preview caching, and a chat/inbox CRM strip.
 
 The script's default configuration includes several R4R subreddits and a preconfigured Portland/PNW local-region list. Review these defaults before use.
 
@@ -155,6 +164,51 @@ The modal combines author and post records and supports:
 - Record deletion
 - JSON export
 - Markdown dossier export
+- Poster-category, age-range, exclude, local-only, and follow-up filters
+- Sorting by most recent, highlight matches, pipeline priority, or username
+- Match and exclude pills on CRM cards
+
+## Chat and Inbox Context
+
+On supported `/message`, `/chat`, or inbox-style pages, the script can place a compact CRM strip for the detected conversation partner.
+
+The strip provides:
+
+- Pipeline stage selection
+- Private note editing
+- Outreach-template selection
+- Template insertion into the visible composer, when a composer is detectable
+- Clipboard fallback when no editable composer can be found
+
+Enable or disable this feature with **Show CRM Bar in Chat / Inbox**. It is enabled by default.
+
+## Custom Packs
+
+The HUD can create and reuse custom preset packs:
+
+1. Configure highlight categories and exclude terms.
+2. Enter a name in **New pack name**.
+3. Select **Save Pack** to add it to the preset selector.
+4. Use **Export Pack** or **Import Pack** for pack JSON I/O.
+
+Pack exports contain highlight rules and exclude terms. Imported custom packs are merged into the userscript settings.
+
+## Template and Keybind Editors
+
+The HUD includes a template editor for adding, editing, removing, or resetting message templates. Templates support `{username}` and `{overlap}` placeholders.
+
+The keyboard section lets you enable/disable navigation and capture each supported shortcut:
+
+- Toggle CRM
+- Cycle overlay view
+- Next/previous post
+- Toggle post minimal
+- Shortlist focused post
+- Pass focused author
+- Edit focused author's note
+- Open focused post in a new tab
+
+Press <kbd>Esc</kbd> while capturing a key to cancel; press <kbd>Backspace</kbd> or <kbd>Delete</kbd> to unbind.
 
 In the pipeline, the script flags Messaged and Talking records as follow-up due once five or more days have passed since `lastContacted`.
 
@@ -189,6 +243,8 @@ It uses keys prefixed with `rr4r2_`:
 | `rr4r2_posts` | Cached title, author, subreddit, flair, body preview/full body, status, and timestamps |
 
 The script does not call a backend or Reddit API. Opening links is handled by the browser/userscript manager. CRM and backup files are created locally in your browser.
+
+In version 2.1.3, feed-preview caching is enabled by default. It stores previews only for non-filtered posts with an author and at least 24 characters of preview text. Full post-detail bodies are cached separately. Set **Cache Feed Previews** off in the HUD to disable preview caching.
 
 However, this data can contain personal information, notes, Reddit usernames, and post text. It is stored in browser/userscript storage and is not end-to-end encrypted. Exported JSON and Markdown files should be handled as sensitive.
 
