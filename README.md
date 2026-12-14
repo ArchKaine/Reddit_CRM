@@ -7,6 +7,8 @@ Reddit R4R Local Filter & CRM is a browser userscript for filtering Reddit Relat
 
 The script adds a compact floating HUD, per-post controls, configurable filters and highlight categories, an author/post CRM, private notes, preset packs, message templates, keyboard navigation, comment filtering, and JSON/Markdown exports.
 
+For detailed procedures and worked examples, see the [User Manual](./docs/USER_MANUAL.md).
+
 ## Features
 
 - **DOM-based filtering:** Supports both new Reddit (`shreddit-post`) and old Reddit (`#siteTable > .thing.link`).
